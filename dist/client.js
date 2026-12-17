@@ -204,13 +204,13 @@ window.__ModuleLoader__.load({
         danger: { background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)', color: 'var(--dsw-alias-state-error-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent)' },
         success: { background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)', color: 'var(--dsw-alias-state-success-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent)' },
       }
-      const buttonStyle = { font: 'inherit', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 999, padding: '3px 5px 3px 10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7, lineHeight: 1.2 }
-      const pillStyle = { ...badgePalette[statusBadge.tone], border: `1px solid ${badgePalette[statusBadge.tone].border}`, borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }
+      const buttonStyle = { font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-md)', padding: '1px 4px 1px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }
+      const pillStyle = { ...badgePalette[statusBadge.tone], border: `1px solid ${badgePalette[statusBadge.tone].border}`, borderRadius: 999, padding: '0 7px', fontSize: 12, lineHeight: '18px', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }
       return h('div', null,
         h('button', { type: 'button', style: buttonStyle, 'aria-haspopup': 'dialog', 'aria-expanded': open,
           onClick: () => { if (dialog.current && !dialog.current.open) { dialog.current.showModal(); setOpen(true); refresh() } } },
         t('subagentOptions'),
-        h('span', { style: pillStyle, title: t(label) }, h('span', { 'aria-hidden': 'true', style: { fontSize: 11 } }, statusBadge.icon), h('span', null, t(label)))),
+        h('span', { style: pillStyle, title: t(label) }, h('span', { 'aria-hidden': 'true', style: { fontSize: 12, lineHeight: '18px' } }, statusBadge.icon), h('span', null, t(label)))),
         h('dialog', { ref: dialog, 'aria-label': t('subagentOptions'), onCancel: event => { if (pending.current) event.preventDefault() },
           onClose: () => { setOpen(false); if (status === 'blockSaved') setStatus(null) },
           style: { boxSizing: 'border-box', inlineSize: 'min(25rem, calc(100% - 2rem))', padding: 16, borderRadius: 12, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)' } },
