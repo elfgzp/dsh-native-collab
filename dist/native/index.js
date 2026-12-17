@@ -150,6 +150,7 @@ export default class NativeCollab extends TypertRemoteService {
     /** Force a catalog refresh for the owner's plugin settings page. */
     async refreshModelRatings(signal) {
         this.assertOwner();
+        let failure;
         try {
             await this.ratings.refresh(signal);
         }
@@ -157,8 +158,9 @@ export default class NativeCollab extends TypertRemoteService {
             // Status carries the error for display; the previous catalog (if any) remains usable.
             if (error instanceof Error && error.name === 'AbortError')
                 throw error;
+            failure = error instanceof Error ? error.message : String(error);
         }
-        return ratingsStatus(this.ratings.snapshot, this.authorizedRoutes(), this.ratings.error, this.unrestrictedModelSource());
+        return ratingsStatus(this.ratings.snapshot, this.authorizedRoutes(), failure ?? this.ratings.error, this.unrestrictedModelSource());
     }
     unrestrictedModelSource() {
         try {

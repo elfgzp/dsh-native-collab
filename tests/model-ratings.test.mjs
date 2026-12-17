@@ -267,6 +267,8 @@ test('registering a catalog updates the get_model_ratings tool and the dynamic p
   assert.match(text(await f.call('get_model_ratings', { task: 'unknown-kind' })), /Unknown task kind/)
   assert.match(text(await f.call('get_model_ratings', {})), /Authorized child routes and their ratings/)
   const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  assert.throws(() => policy.readModelRatings(), /available only to the user/)
+  await assert.rejects(policy.refreshModelRatings(), /available only to the user/)
   const status = owner.readModelRatings()
   assert.equal(status.loaded, true)
   assert.equal(status.ratedCount, 9)

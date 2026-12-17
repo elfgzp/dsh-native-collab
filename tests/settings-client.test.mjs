@@ -76,7 +76,7 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   })
   let withdraw, contribution
   const headers = new Map(), calls = []
-  let failRemoteRead = false
+  let failRemoteRead = false, readRatingsReady = false, readRatingsFails = false, refreshRatingsFails = false
   const owner = native.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
   const remote = {
     async $mount(value) { contribution = value; return () => { contribution = undefined } },
@@ -90,6 +90,14 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   const transport = {
     async readCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.readCreationPolicy(...args) } },
     async setCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.setCreationPolicy(...args) } },
+    async readModelRatings(...args) {
+      if (readRatingsFails || !readRatingsReady) throw new Error('ratings remote not ready')
+      calls.push(['readModelRatings', ...args]); return { ok: true, value: owner.readModelRatings(...args) }
+    },
+    async refreshModelRatings(...args) {
+      if (refreshRatingsFails) throw new Error('ratings refresh failed')
+      calls.push(['refreshModelRatings', ...args]); return { ok: true, value: await owner.refreshModelRatings(...args) }
+    },
   }
   function scopedRemote(grants) {
     return new Proxy(remote, {
@@ -164,6 +172,9 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   const controls = () => registration.component(props()).props.children[0].props.children
   return { native, face, writes, controls, dictionaries, scope, headers, contribution, calls,
     setTransportFailure(value) { failRemoteRead = value },
+    enableRatings(read = true) { readRatingsReady = read },
+    failRatingsRead(value) { readRatingsFails = value },
+    failRatingsRefresh(value) { refreshRatingsFails = value },
     advanceRevision() { revision++; for (const listener of listeners) listener() },
     flushNumber: async () => {
       for (const [id, callback] of timers) { timers.delete(id); void callback() }
@@ -354,4 +365,41 @@ test('model source offers native authorization and all providers, with native as
     assert.equal(b.native.entry.options.config.modelSource, undefined)
     assert.equal((await b.native.call('subagent', { description: 'Test', prompt: 'Test', provider: 'mock', model: 'extra' })).isError, true)
   }
+})
+
+test('settings page renders the third-party ratings panel from the Host Remote', async t => {
+  const { buildCatalog } = await import('../dist/native/model-ratings.js')
+  const b = await bench(t)
+  const policy = b.native.ctx.get('collabEnhancements')
+  policy.ratings.setCatalog(buildCatalog({ data: [
+    { id: 'openai/gpt-6.3-astra', name: 'OpenAI: GPT-6.3 Astra', created: 1796996550, architecture: { output_modalities: ['text'] }, supported_parameters: ['tools'], pricing: { prompt: '0.000008', completion: '0.00004' }, benchmarks: { artificial_analysis: { intelligence_index: 64, engineering_index: 68, coding_agent_index: 55 }, design_arena: [{ arena: 'models', category: 'website', elo: 1434, rank: 1 }] } },
+    { id: 'example/unrated', name: 'Example Unrated', architecture: { output_modalities: ['text'] }, supported_parameters: ['tools'], benchmarks: null },
+  ] }, '2026-12-17T00:00:00.000Z'))
+  // First load failed at mount because the fake transport was not ready yet: shows the error state.
+  await settled(); await settled()
+  assert.match(b.markup('zh'), /刷新失败: ratings remote not ready/)
+  // The Host refresh normally downloads; stub it so this client test stays offline.
+  const catalog = policy.ratings.snapshot
+  policy.ratings.refresh = async () => catalog
+  b.failRatingsRead(false)
+  b.face.refreshModelRatings()
+  await settled(); await settled(); await settled()
+  const html = b.markup('zh')
+  assert.match(html, /第三方评分与选模参考/)
+  assert.match(html, /已加载评分: 1 个模型有评分 \/ 2 个目录模型/)
+  assert.match(html, /刷新评分/)
+  assert.match(html, /a: unrated/)
+  // The full catalog is ranked even when only an unrated mock route is authorized.
+  const owner = b.native.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  assert.equal(owner.readModelRatings().recommendations.find(item => item.task === 'frontend').models[0].slug, 'openai/gpt-6.3-astra')
+  // A later failure keeps the last loaded data mounted and surfaces the error message.
+  policy.ratings.refresh = async () => { throw new Error('ratings refresh failed') }
+  b.face.refreshModelRatings()
+  await settled(); await settled(); await settled()
+  assert.match(b.markup('zh'), /刷新失败: ratings refresh failed/)
+  assert.match(b.markup('zh'), /已加载评分: 1 个模型有评分/)
+  assert.ok(b.calls.some(call => call[0] === 'refreshModelRatings'), 'refresh uses the Host Remote')
+  const en = b.markup('en')
+  assert.match(en, /Third-party ratings and model picks/)
+  assert.match(en, /Ratings loaded: 1 rated models \/ 2 listed models/)
 })

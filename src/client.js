@@ -274,7 +274,7 @@ window.__ModuleLoader__.load({
         const ratingsState = { status: 'idle', data: undefined }
         const ratingsListeners = new Set()
         const publishRatings = () => { for (const listener of ratingsListeners) listener() }
-        const ratingsFailure = error => ({ loaded: false, ratedCount: 0, totalCount: 0, error: error instanceof Error ? error.message : String(error), recommendations: [], authorized: [], bestAuthorized: [] })
+        const ratingsFailure = error => ({ loaded: false, ratedCount: 0, totalCount: 0, error: typeof error?.message === 'string' && error.message ? error.message : String(error), recommendations: [], authorized: [], bestAuthorized: [] })
         let ratingsRemote
         const loadRatings = refresh => {
           if (ratingsState.status === 'loading') return
