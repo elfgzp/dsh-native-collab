@@ -40,6 +40,12 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   t.after(() => native.dispose())
   let revision = 0, user = { ...config }, served = true, registration, dictionaries
   const listeners = new Set(), effects = [], writes = []
+  const modelScope = {
+    getSnapshot: () => ({ status: served ? 'ready' : 'unavailable', writable, revision: 0, user: {}, base: {},
+      value: { enabled: false, allowedModels: [] } }),
+    subscribe() { return () => {} },
+    async mutate() { return true },
+  }
   const scope = {
     getSnapshot: () => ({ status: served ? 'ready' : 'unavailable', writable, revision, user, base: {},
       value: Object.fromEntries(Object.entries(native.entry.fiber.effectiveConfig).map(([key, value]) => [key, value?.get ? value.get() : value])) }),
@@ -74,6 +80,12 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   const owner = native.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
   const remote = {
     async $mount(value) { contribution = value; return () => { contribution = undefined } },
+    models: {
+      async catalog() {
+        return { ok: true, value: { groups: [{ id: 'openai-codex', name: 'Codex', models: [] }], failures: [] } }
+      },
+    },
+    $on() { return () => {} },
   }
   const transport = {
     async readCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.readCreationPolicy(...args) } },
@@ -82,6 +94,10 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   function scopedRemote(grants) {
     return new Proxy(remote, {
       get(target, key) {
+        if (key === 'models') {
+          if (!grants.includes('remote.models')) throw new Error('cannot get property "remote.models" without inject')
+          return Reflect.get(target, key)
+        }
         if (key !== 'collabEnhancements') return Reflect.get(target, key)
         if (!grants.includes('remote.collabEnhancements')) {
           throw new Error('cannot get property "remote.collabEnhancements" without inject')
@@ -114,9 +130,9 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
       effects.push(value); return value
     },
     locale: { register(_namespace, value) { dictionaries = value; return () => {} } },
-    remote: scopedRemote([]),
+    remote: scopedRemote(['remote.models']),
     configForms: {
-      get(ns) { assert.equal(ns, 'dsh-native-collab-ui'); return scope },
+      get(ns) { assert.ok(['dsh-native-collab-ui', 'subagent-model-selection-settings'].includes(ns)); return ns === 'dsh-native-collab-ui' ? scope : modelScope },
       whileServed(namespaces, mount) { assert.deepEqual(Array.from(namespaces), ['dsh-native-collab-ui']); withdraw = mount(); return () => withdraw() },
     },
     slots: {
@@ -134,7 +150,14 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   t.after(async () => { for (const off of effects.reverse()) await (await off)() })
   await settled()
   const face = registration.options.inject()
-  const props = (language = 'zh') => ({ ...face, view: 'page', t: key => {
+  const boundFace = {
+    ...face,
+    ...Object.fromEntries(Object.entries(face.hooks ?? {}).map(([name, source]) => {
+      const hook = `use${name[0].toUpperCase()}${name.slice(1)}`
+      return [hook, selector => selector(source.getSnapshot())]
+    })),
+  }
+  const props = (language = 'zh') => ({ ...boundFace, view: 'page', t: key => {
     assert.ok(Object.hasOwn(dictionaries[language], key), `Missing locale key: ${key}`)
     return dictionaries[language][key]
   }, useNativeCollabForm: select => select(face.hooks.nativeCollabForm.getSnapshot()) })
@@ -202,7 +225,8 @@ test('bundle settings default to the official model policy and keep the wait too
     assert.match(html, /id="native-collab-teamRequestLimit"/)
     assert.equal((html.match(/role="switch"/g) ?? []).length, 1)
     assert.match(html, /role="switch" aria-checked="false"/)
-    assert.equal((html.match(/<option /g) ?? []).length, 2)
+    assert.equal((html.match(/<option value="native"/g) ?? []).length, 1)
+    assert.equal((html.match(/<option value="all"/g) ?? []).length, 1)
     assert.match(html, /value="native" selected=""/)
     assert.doesNotMatch(html, /Automatic \(default|自动（|native-collab-modelEnhancement|native-collab-delegationGuidance|native-collab-communicationEnhancement/)
     assert.match(html, /value="all"/)
@@ -317,7 +341,8 @@ test('model source offers native authorization and all providers, with native as
     const b = await bench(t, { config })
     assert.equal(b.state().modelSource.text, expected)
     assert.match(b.markup('en'), new RegExp(`value="${expected}" selected=""`))
-    assert.equal((b.markup('en').match(/<option /g) ?? []).length, 2)
+    assert.equal((b.markup('en').match(/<option value="native"/g) ?? []).length, 1)
+    assert.equal((b.markup('en').match(/<option value="all"/g) ?? []).length, 1)
     b.controls()[0].props.children[0].props.children[1].props.onChange({ target: { value: 'all' } })
     await settled()
     assert.equal(b.state().modelSource.text, 'all')

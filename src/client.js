@@ -6,6 +6,7 @@ window.__ModuleLoader__.load({
     const creationRemote = /* @inline-creation-remote */ null
     const { SettingsFormModel, SettingsValueField, Switch } = require('@deepseek-ai/dsh-client-ui-primitives')
     const namespace = 'dsh-native-collab-ui'
+    const subagentModelNamespace = 'subagent-model-selection-settings'
     const locale = 'nativeCollab.settings'
     const fields = ['modelSource', 'teamRequestLimit', 'disableWaitAgent']
     const dictionaries = {
@@ -16,6 +17,9 @@ window.__ModuleLoader__.load({
         teamRequestLimit: '自动唤醒消息上限', teamRequestLimitHint: '默认 32 次，整棵协作树共享。用户输入时重置；发送失败退还，官方完成通知与直属父级结果汇报不计入。',
         disableWaitAgent: '禁用 Agent 等待工具', disableWaitAgentHint: '开启后，禁止 Agent 使用 wait_agent 阻塞轮询，派发任务后将正常结束当前轮次，静待官方完成通知自动唤醒。',
         reset: '恢复默认', overridden: '已覆盖', invalidNumber: '请输入大于或等于 1 的安全整数。',
+        subagentDefaultModel: '子智能体默认模型', subagentDefaultModelHint: '新建子代理未指定模型时使用；与父 Agent 相同会清除此覆盖。',
+        inheritParent: '与父 Agent 相同', modelLoading: '读取模型…', modelLoadFailed: '模型列表读取失败',
+        modelSaving: '正在保存模型…', modelSaveFailed: '模型设置保存失败，请重试。',
         unavailable: '插件未运行，暂时无法配置。', readOnly: '当前设置为只读。',
         saving: '正在保存…', saveFailed: '未能自动保存，已显示当前设置。请重新修改。',
         subagentOptions: '子代理', blockCreation: '禁止新建子代理',
@@ -33,6 +37,9 @@ window.__ModuleLoader__.load({
         teamRequestLimit: 'Automatic wake message limit', teamRequestLimitHint: 'Default: 32, shared across the tree. User input resets it; failed sends are refunded. Official completion notices and direct-parent result reports are exempt.',
         disableWaitAgent: 'Disable the agent wait tool', disableWaitAgentHint: 'Prevents agents from using wait_agent to block the turn; encourages ending the turn so official completion notices wake them automatically.',
         reset: 'Reset to default', overridden: 'Overridden', invalidNumber: 'Enter a safe integer of at least 1.',
+        subagentDefaultModel: 'Subagent default model', subagentDefaultModelHint: 'Used when a new subagent has no explicit model. Same as parent clears this override.',
+        inheritParent: 'Same as parent agent', modelLoading: 'Loading models…', modelLoadFailed: 'Could not load models',
+        modelSaving: 'Saving model…', modelSaveFailed: 'Could not save the model setting. Please retry.',
         unavailable: 'The plugin is not running and cannot be configured.', readOnly: 'These settings are read-only.',
         saving: 'Saving…', saveFailed: 'Could not save automatically. The current settings are shown; please try your change again.',
         subagentOptions: 'Subagents', blockCreation: 'Block new subagents',
@@ -59,12 +66,41 @@ window.__ModuleLoader__.load({
     }))
     const rowStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }
     const hintStyle = { margin: '6px 0 0', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
+    const modelRouteKey = route => `${route.provider}\u0000${route.model}`
+    function subagentDefaultModelFace(modelForm, modelCatalog, modelActions) {
+      const snapshot = modelForm.getSnapshot()
+      const catalog = modelCatalog.getSnapshot()
+      const selected = snapshot.value?.defaultModel
+      const selectedKey = selected === undefined || selected === null ? '' : modelRouteKey(selected)
+      const disabled = snapshot.status !== 'ready' || !snapshot.writable || catalog.status === 'loading'
+        || catalog.status === 'idle' || modelActions.saving
+      const status = modelActions.failed ? t => t('modelSaveFailed')
+        : modelActions.saving ? t => t('modelSaving')
+          : catalog.status === 'loading' || catalog.status === 'idle' ? t => t('modelLoading')
+            : catalog.status === 'error' ? t => t('modelLoadFailed') : null
+      return { snapshot, catalog, selectedKey, disabled, status }
+    }
     function SettingsPage(props) {
       const { t } = props
       const state = props.useNativeCollabForm(value => value)
+      const models = props.useSubagentDefaultModel(value => value)
       if (props.view === 'summary') return t('description')
       if (!state.available) return h('p', { role: 'status', style: hintStyle }, t('unavailable'))
       const disabled = !state.writable || state.saving
+      const modelStatus = models.status ? models.status(t) : null
+      const modelControl = h('div', { key: 'subagentDefaultModel' },
+        h('div', { style: rowStyle },
+          h('label', { htmlFor: 'native-collab-subagent-default-model', style: { fontSize: 13, fontWeight: 500 } }, t('subagentDefaultModel')),
+          h('select', {
+            id: 'native-collab-subagent-default-model', value: models.selectedKey, disabled: models.disabled,
+            onChange: event => { void props.selectSubagentDefaultModel(event.target.value) },
+            style: { padding: '6px 8px', borderRadius: 6, maxWidth: '65%', font: 'inherit', color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)' },
+          },
+          h('option', { key: '', value: '' }, t('inheritParent')),
+          ...models.catalog.groups.flatMap(group => group.models.map(model =>
+            h('option', { key: `${group.id}/${model.id}`, value: modelRouteKey({ provider: group.id, model: model.id }) }, `${model.name} · ${group.name}`))))),
+        h('p', { style: hintStyle }, t('subagentDefaultModelHint')),
+        modelStatus ? h('p', { style: hintStyle, role: 'status' }, modelStatus) : null)
       const reset = field => state[field].overridden ? h('button', {
         type: 'button', disabled, onClick: () => props.resetField(field),
         style: { border: 0, background: 'transparent', color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer', padding: 0 },
@@ -94,7 +130,7 @@ window.__ModuleLoader__.load({
       })
       const status = !state.writable ? 'readOnly' : state.saving ? 'saving' : state.failed ? 'saveFailed' : null
       return h('div', { style: { display: 'grid', gap: 12 } },
-        h('div', { style: { display: 'grid', gap: 24 } }, ...controls),
+        h('div', { style: { display: 'grid', gap: 24 } }, ...controls, modelControl),
         h('div', { role: 'status' }, status ? h('p', { style: hintStyle }, t(status)) : null))
     }
     function CreationSwitch(props) {
@@ -194,8 +230,39 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', style: buttonStyle, disabled: status === 'saving', onClick: () => dialog.current.close() }, t('close')))))
     }
     return {
-      inject: ['slots', 'locale', 'configForms', 'remote'],
+      inject: ['slots', 'locale', 'configForms', 'remote', 'remote.models'],
       apply(ctx) {
+        const subagentModelForm = ctx.configForms.get(subagentModelNamespace)
+        const modelCatalog = { status: 'idle', groups: [] }
+        const modelCatalogListeners = new Set()
+        const modelActions = { saving: false, failed: false }
+        const publishModelCatalog = () => {
+          for (const listener of modelCatalogListeners) listener()
+        }
+        const refreshModelCatalog = () => {
+          modelCatalog.status = 'loading'
+          publishModelCatalog()
+          void ctx.remote.models.catalog().then(response => {
+            modelCatalog.status = response.ok ? 'ready' : 'error'
+            if (response.ok) modelCatalog.groups = response.value.groups
+            publishModelCatalog()
+          }).catch(() => {
+            modelCatalog.status = 'error'
+            publishModelCatalog()
+          })
+        }
+        const modelStore = {
+          getSnapshot: () => modelCatalog,
+          subscribe(listener) { modelCatalogListeners.add(listener); return () => modelCatalogListeners.delete(listener) },
+        }
+        const subagentModelStore = {
+          getSnapshot: () => subagentDefaultModelFace(subagentModelForm, modelStore, modelActions),
+          subscribe(listener) { return subagentModelForm.subscribe(listener) },
+        }
+        ctx.effect(() => subagentModelForm.subscribe(publishModelCatalog), 'native-collab: subagent model preference')
+        ctx.effect(() => ctx.remote.$on('llm/adapters-updated', refreshModelCatalog), 'native-collab: model adapter updates')
+        ctx.effect(() => ctx.remote.$on('settings/document-updated', refreshModelCatalog), 'native-collab: settings document updates')
+        refreshModelCatalog()
         ctx.effect(() => ctx.locale.register(locale, dictionaries))
         ctx.effect(async () => {
           const unmount = await ctx.remote.$mount(creationRemote())
@@ -300,7 +367,33 @@ window.__ModuleLoader__.load({
         })
         ctx.effect(() => ctx.configForms.whileServed([namespace], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config', key: '@sieuno/dsh-native-collab', locale,
-          inject: () => ({ hooks: { nativeCollabForm: store }, ...actions }),
+          inject: () => ({
+            hooks: { nativeCollabForm: store, subagentDefaultModel: subagentModelStore },
+            selectSubagentDefaultModel: async key => {
+              const snapshot = subagentModelForm.getSnapshot()
+              if (snapshot.status !== 'ready' || !snapshot.writable || modelActions.saving) return
+              const next = key === ''
+                ? undefined
+                : modelCatalog.groups.flatMap(group => group.models.map(model => ({ provider: group.id, model: model.id })))
+                  .find(route => modelRouteKey(route) === key)
+              if (key !== '' && next === undefined) return
+              const ops = next === undefined
+                ? [{ op: 'unset', path: ['defaultModel'] }]
+                : [{ op: 'set', path: ['defaultModel'], value: next }]
+              modelActions.saving = true
+              modelActions.failed = false
+              publishModelCatalog()
+              try {
+                await subagentModelForm.mutate(ops, snapshot.revision)
+              } catch {
+                modelActions.failed = true
+              } finally {
+                modelActions.saving = false
+                publishModelCatalog()
+              }
+            },
+            ...actions,
+          }),
         }, SettingsPage))))
       },
     }
