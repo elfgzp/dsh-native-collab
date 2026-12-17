@@ -29,6 +29,10 @@ window.__ModuleLoader__.load({
         blockInherited: '上级会话已开启此限制，当前无法在这里关闭。', blockBoth: '上级会话和当前会话都开启了此限制；即使上级解除，当前会话的限制仍会保留。',
         blockLoading: '正在读取状态…', blockLoadFailed: '读取失败，请重试。', blockSaveFailed: '更新结果未确认，请重试以刷新状态。',
         blockSaved: '已更新。', retry: '重试', close: '关闭',
+        modelRatings: '第三方评分与选模参考', modelRatingsHint: '评分覆盖 OpenRouter 全量模型目录（Artificial Analysis 指数与 Design Arena Elo），推荐只建议、授权仍由 DSH 控制。',
+        ratingsLoading: '读取评分中…', ratingsUnavailable: '暂无评分数据，点击刷新重试。', ratingsLoaded: '已加载评分', ratingsModels: '个模型有评分', ratingsListed: '个目录模型', ratingsFetched: '更新于',
+        ratingsRefresh: '刷新评分', ratingsRefreshing: '刷新中…', ratingsBest: '已授权模型首选', ratingsNoneAuthorized: '当前没有已授权模型。', ratingsUnrestricted: '模型来源为 all：所有已注册提供方均可选择，官方适配器仍会校验具体路由。', ratingsFailed: '刷新失败',
+        ratingscheap: '简单编码', ratingscoding: '编码调试', ratingsfrontend: '前端界面', ratingsagentic: '长程 Agent', ratingsreasoning: '困难推理',
       },
       en: {
         description: 'Configure subagent model sources, shared automatic message allowance, wait-tool behavior, and per-session creation limits.',
@@ -49,6 +53,10 @@ window.__ModuleLoader__.load({
         blockInherited: 'Blocked by a parent conversation.', blockBoth: "Blocked by both a parent conversation and this conversation. Lifting the parent's block keeps this conversation's block active.",
         blockLoading: 'Loading…', blockLoadFailed: 'Could not load this setting.', blockSaveFailed: 'Could not confirm the change. Retry to refresh.',
         blockSaved: 'Updated.', retry: 'Retry', close: 'Close',
+        modelRatings: 'Third-party ratings and model picks', modelRatingsHint: 'Ratings cover the full OpenRouter catalog (Artificial Analysis indices and Design Arena Elo). Recommendations are advisory; DSH still enforces authorization.',
+        ratingsLoading: 'Loading ratings…', ratingsUnavailable: 'No rating data yet. Refresh to retry.', ratingsLoaded: 'Ratings loaded', ratingsModels: 'rated models', ratingsListed: 'listed models', ratingsFetched: 'updated',
+        ratingsRefresh: 'Refresh ratings', ratingsRefreshing: 'Refreshing…', ratingsBest: 'Best authorized route', ratingsNoneAuthorized: 'No routes are authorized.', ratingsUnrestricted: 'Model source is all: every registered provider is selectable; official adapters still validate the exact route.', ratingsFailed: 'Refresh failed',
+        ratingscheap: 'Simple coding', ratingscoding: 'Coding', ratingsfrontend: 'Frontend / UI', ratingsagentic: 'Agentic tasks', ratingsreasoning: 'Hard reasoning',
       },
     }
     const limitField = 'teamRequestLimit'
@@ -66,6 +74,7 @@ window.__ModuleLoader__.load({
     }))
     const rowStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }
     const hintStyle = { margin: '6px 0 0', fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
+    const buttonStyle = { font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-md)', padding: '1px 4px 1px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }
     const modelRouteKey = route => `${route.provider}\u0000${route.model}`
     function subagentDefaultModelFace(modelForm, modelCatalog, modelActions) {
       const snapshot = modelForm.getSnapshot()
@@ -84,6 +93,7 @@ window.__ModuleLoader__.load({
       const { t } = props
       const state = props.useNativeCollabForm(value => value)
       const models = props.useSubagentDefaultModel(value => value)
+      const ratings = props.useModelRatings(value => value)
       if (props.view === 'summary') return t('description')
       if (!state.available) return h('p', { role: 'status', style: hintStyle }, t('unavailable'))
       const disabled = !state.writable || state.saving
@@ -131,7 +141,33 @@ window.__ModuleLoader__.load({
       const status = !state.writable ? 'readOnly' : state.saving ? 'saving' : state.failed ? 'saveFailed' : null
       return h('div', { style: { display: 'grid', gap: 12 } },
         h('div', { style: { display: 'grid', gap: 24 } }, ...controls, modelControl),
-        h('div', { role: 'status' }, status ? h('p', { style: hintStyle }, t(status)) : null))
+        h('div', { role: 'status' }, status ? h('p', { style: hintStyle }, t(status)) : null),
+        h(RatingsPanel, { t, ratings, onRefresh: () => { props.refreshModelRatings() } }))
+    }
+    function RatingsPanel({ t, ratings, onRefresh }) {
+      const data = ratings.data
+      const loading = ratings.status === 'loading'
+      const refresh = h('button', { type: 'button', disabled: loading, onClick: onRefresh, style: buttonStyle }, t(loading ? 'ratingsRefreshing' : 'ratingsRefresh'))
+      if (!data || !data.loaded) {
+        return h('div', { style: { display: 'grid', gap: 8 } },
+          h('div', { style: rowStyle }, h('span', { style: { fontSize: 13, fontWeight: 500 } }, t('modelRatings')), refresh),
+          h('p', { style: hintStyle }, t('modelRatingsHint')),
+          h('p', { style: hintStyle, role: 'status' }, loading ? t('ratingsLoading') : t('ratingsUnavailable')),
+          data?.error ? h('p', { style: hintStyle, role: 'status' }, `${t('ratingsFailed')}: ${data.error}`) : null)
+      }
+      const taskTitle = task => t(`ratings${task}`)
+      return h('div', { style: { display: 'grid', gap: 8 } },
+        h('div', { style: rowStyle }, h('span', { style: { fontSize: 13, fontWeight: 500 } }, t('modelRatings')), refresh),
+        h('p', { style: hintStyle }, t('modelRatingsHint')),
+        h('p', { style: hintStyle, role: 'status' }, `${t('ratingsLoaded')}: ${data.ratedCount} ${t('ratingsModels')} / ${data.totalCount} ${t('ratingsListed')} · ${t('ratingsFetched')} ${data.fetchedAt}`),
+        data.error ? h('p', { style: hintStyle, role: 'status' }, `${t('ratingsFailed')}: ${data.error}`) : null,
+        data.unrestricted ? h('p', { style: hintStyle }, t('ratingsUnrestricted')) : null,
+        data.bestAuthorized.length === 0 ? h('p', { style: hintStyle }, t('ratingsNoneAuthorized')) : null,
+        ...data.bestAuthorized.map(item => h('div', { key: item.task, style: { ...rowStyle, justifyContent: 'flex-start', gap: 8, fontSize: 12 } },
+          h('span', { style: { minWidth: 112, color: 'var(--dsw-alias-label-secondary)' } }, taskTitle(item.task)),
+          h('code', null, `${item.provider}/${item.model}`),
+          h('span', { style: hintStyle }, item.evidence))),
+        ...data.authorized.length === 0 ? [] : [h('p', { style: hintStyle }, data.authorized.map(item => `${item.model}: ${item.summary ?? 'unrated'}`).join('  ·  '))])
     }
     function CreationSwitch(props) {
       return h(SessionCreationSwitch, { ...props, key: props.sessionId })
@@ -208,7 +244,6 @@ window.__ModuleLoader__.load({
         danger: { background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)', color: 'var(--dsw-alias-state-error-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent)' },
         success: { background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)', color: 'var(--dsw-alias-state-success-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent)' },
       }
-      const buttonStyle = { font: 'inherit', fontSize: 14, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 'var(--dsw-radius-md)', padding: '1px 4px 1px 8px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }
       const pillStyle = { ...badgePalette[statusBadge.tone], border: `1px solid ${badgePalette[statusBadge.tone].border}`, borderRadius: 999, padding: '0 7px', fontSize: 12, lineHeight: '18px', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }
       return h('div', null,
         h('button', { type: 'button', style: buttonStyle, 'aria-haspopup': 'dialog', 'aria-expanded': open,
@@ -236,6 +271,33 @@ window.__ModuleLoader__.load({
         const modelCatalog = { status: 'idle', groups: [] }
         const modelCatalogListeners = new Set()
         const modelActions = { saving: false, failed: false }
+        const ratingsState = { status: 'idle', data: undefined }
+        const ratingsListeners = new Set()
+        const publishRatings = () => { for (const listener of ratingsListeners) listener() }
+        const ratingsFailure = error => ({ loaded: false, ratedCount: 0, totalCount: 0, error: error instanceof Error ? error.message : String(error), recommendations: [], authorized: [], bestAuthorized: [] })
+        let ratingsRemote
+        const loadRatings = refresh => {
+          if (ratingsState.status === 'loading') return
+          ratingsState.status = 'loading'
+          publishRatings()
+          void (async () => {
+            try {
+              if (!ratingsRemote) throw new Error('plugin remote is unavailable')
+              const result = refresh ? await ratingsRemote.refreshModelRatings() : await ratingsRemote.readModelRatings()
+              if (!result.ok) throw new Error(result.error.message)
+              ratingsState.data = result.value
+              ratingsState.status = 'ready'
+            } catch (error) {
+              ratingsState.data = ratingsFailure(error)
+              ratingsState.status = 'error'
+            }
+            publishRatings()
+          })()
+        }
+        const ratingsStore = {
+          getSnapshot: () => ratingsState,
+          subscribe(listener) { ratingsListeners.add(listener); return () => ratingsListeners.delete(listener) },
+        }
         const publishModelCatalog = () => {
           for (const listener of modelCatalogListeners) listener()
         }
@@ -269,6 +331,8 @@ window.__ModuleLoader__.load({
           let ui
           try {
             ui = ctx.inject(['remote.collabEnhancements'], scope => {
+              ratingsRemote = scope.remote.collabEnhancements
+              loadRatings(false)
               const value = async request => {
                 const result = await request
                 if (!result.ok) throw new Error(result.error.message)
@@ -368,7 +432,8 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.configForms.whileServed([namespace], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config', key: '@sieuno/dsh-native-collab', locale,
           inject: () => ({
-            hooks: { nativeCollabForm: store, subagentDefaultModel: subagentModelStore },
+            hooks: { nativeCollabForm: store, subagentDefaultModel: subagentModelStore, modelRatings: ratingsStore },
+            refreshModelRatings: () => { loadRatings(true) },
             selectSubagentDefaultModel: async key => {
               const snapshot = subagentModelForm.getSnapshot()
               if (snapshot.status !== 'ready' || !snapshot.writable || modelActions.saving) return

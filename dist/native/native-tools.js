@@ -3,7 +3,7 @@ import { ModelPolicy } from './model-policy.js';
 import { MessagePolicy } from './messages.js';
 import { DELEGATION_GUIDANCE, WAKE_GUIDANCE } from './guidance.js';
 /** Adapt one official plugin scope, never the shared registry, runtime, or Session projection. */
-export function nativeToolContext(ctx, kind, preferences, messages, onDispose) {
+export function nativeToolContext(ctx, kind, preferences, messages, onDispose, extraDelegationGuidance) {
     const registry = ctx.tools;
     const models = new ModelPolicy(ctx, preferences);
     const reports = new AsyncLocalStorage();
@@ -61,9 +61,12 @@ export function nativeToolContext(ctx, kind, preferences, messages, onDispose) {
                                     return '';
                                 if (control)
                                     return WAKE_GUIDANCE;
-                                return preferences().modelSource === 'all'
+                                const base = preferences().modelSource === 'all'
                                     ? `${DELEGATION_GUIDANCE} Use list_subagent_models to discover registered providers.`
                                     : DELEGATION_GUIDANCE;
+                                const ratingHint = ' When model selection is authorized, prefer choosing the subagent model by task difficulty using third-party benchmark scores: call get_model_ratings(task=...) (task kinds: cheap, coding, frontend, agentic, reasoning) before choosing provider/model.';
+                                const extra = extraDelegationGuidance?.();
+                                return extra ? `${base}${ratingHint}\n\n${extra}` : `${base}${ratingHint}`;
                             },
                         } }));
                 };

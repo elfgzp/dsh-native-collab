@@ -14,8 +14,14 @@ export function creationRemote() {
         return value;
     };
     const toggle = codec('boolean', boolean);
-    const methods = ['readCreationPolicy', 'setCreationPolicy'];
-    const descriptors = methods.map(method => ({
+    const cancel = { parameter: 'signal' };
+    const ratings = codec('RatingsStatus', value => {
+        if (typeof value !== 'object' || value === null)
+            throw new TypeError('Invalid ratings status');
+        return value;
+    });
+    const creationMethods = ['readCreationPolicy', 'setCreationPolicy'];
+    const creationDescriptors = creationMethods.map(method => ({
         id: `@sieuno/dsh-native-collab#collabEnhancements/${method}`,
         service: 'collabEnhancements', namespace: 'collabEnhancements', method,
         invocation: { kind: 'direct' }, cancellation: { parameter: 'signal' },
@@ -30,5 +36,14 @@ export function creationRemote() {
             return { blocked: boolean(value.blocked), inherited: boolean(value.inherited) };
         }),
     }));
+    const ratingMethods = ['readModelRatings', 'refreshModelRatings'];
+    const ratingDescriptors = ratingMethods.map(method => ({
+        id: `@sieuno/dsh-native-collab#collabEnhancements/${method}`,
+        service: 'collabEnhancements', namespace: 'collabEnhancements', method,
+        invocation: { kind: 'direct' }, cancellation: cancel,
+        parameters: [],
+        result: ratings,
+    }));
+    const descriptors = [...creationDescriptors, ...ratingDescriptors];
     return { package: '@sieuno/dsh-native-collab', descriptors };
 }

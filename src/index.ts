@@ -8,11 +8,13 @@ import * as delegation from '@deepseek-ai/dsh-tool-subagent'
 import * as control from '@deepseek-ai/dsh-tool-subagent-control'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Config, preferences } from './config.ts'
-import type { Config as PreferencesConfig } from './config.ts'
+import type { Config as PreferencesConfig, Preferences } from './config.ts'
 import { MessagePolicy } from './messages.ts'
 import { nativeToolContext } from './native-tools.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { assertNativeHost } from './host.ts'
+import { RatingsStore } from './model-ratings.ts'
+import { ratingsStatus, registerRatingsGuidance, type AuthorizedRoute, type RatingsStatus } from './model-ratings-tool.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap { 'native-collab/owner-required': Record<string, never> }
@@ -28,11 +30,38 @@ export default class NativeCollab extends TypertRemoteService {
   static inject: string[] = []
   readonly enabled = true
   private readonly creation: CreationPolicy
+  /** Cached third-party rating catalog shared by the lookup tool and guidance. */
+  readonly ratings: RatingsStore
+  private readonly preferences: () => Preferences
 
   constructor(ctx: Context, config: PreferencesConfig) {
     super(ctx, 'collabEnhancements')
     assertNativeHost()
     this.creation = new CreationPolicy(ctx)
+    this.ratings = new RatingsStore()
+    const current = () => preferences(config)
+    this.preferences = current
+    current()
+    const ratings = this.ratings
+    // Warm the catalog without blocking startup; tests inject their own catalog.
+    if (typeof process.env.NODE_TEST_CONTEXT !== 'string' && typeof process.env.DSH_NATIVE_SDK === 'undefined') {
+      const timer = setTimeout(() => {
+        void ratings.get(AbortSignal.timeout(30_000)).catch(error => {
+          if (!ctx.effect) return
+          try { ctx.logger.debug?.('native-collab: model ratings unavailable: %s', error instanceof Error ? error.message : String(error)) } catch {}
+        })
+      }, 250)
+      timer.unref?.()
+    }
+    const currentRoutes = (): AuthorizedRoute[] => {
+      try { return ctx.get('subagentModelSelection')?.allowedRoutes() ?? [] } catch { return [] }
+    }
+    const unrestricted = () => {
+      try { return current().modelSource === 'all' } catch { return false }
+    }
+    ctx.inject(['tools', 'systemPrompt'], scope => {
+      scope.effect(() => registerRatingsGuidance(scope, ratings, currentRoutes, unrestricted))
+    })
     const creation = this.creation
     ctx.inject(['subagents'], scope => scope.effect(() => installAdmission(scope, creation)))
     ctx.inject(['typert'], scope => {
@@ -44,8 +73,6 @@ export default class NativeCollab extends TypertRemoteService {
       }
       registry.register({ package: name, face: 'host', schemas: [], model: { services: [], events: [], objects: [] }, invocations })
     })
-    const current = () => preferences(config)
-    current()
     const messages = new MessagePolicy(ctx, current)
     const adapted = new WeakSet<Fiber>()
     const contexts = new Set<() => void>()
@@ -97,6 +124,34 @@ export default class NativeCollab extends TypertRemoteService {
       }
       return spawn ? { ...value, modelSelection: true, modelDiscovery: true } : raw
     }, { global: true, prepend: true })
+  }
+
+  /** Read-only ratings summary for the owner's plugin settings page. */
+  readModelRatings(signal?: AbortSignal): RatingsStatus {
+    this.assertOwner()
+    try { return ratingsStatus(this.ratings.snapshot, this.authorizedRoutes(), this.ratings.error, this.unrestrictedModelSource()) } catch (error) {
+      return ratingsStatus(undefined, [], error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  /** Force a catalog refresh for the owner's plugin settings page. */
+  async refreshModelRatings(signal?: AbortSignal): Promise<RatingsStatus> {
+    this.assertOwner()
+    try {
+      await this.ratings.refresh(signal)
+    } catch (error) {
+      // Status carries the error for display; the previous catalog (if any) remains usable.
+      if (error instanceof Error && error.name === 'AbortError') throw error
+    }
+    return ratingsStatus(this.ratings.snapshot, this.authorizedRoutes(), this.ratings.error, this.unrestrictedModelSource())
+  }
+
+  private unrestrictedModelSource(): boolean {
+    try { return this.preferences().modelSource === 'all' } catch { return false }
+  }
+
+  private authorizedRoutes(): AuthorizedRoute[] {
+    try { return this.ctx.get('subagentModelSelection')?.allowedRoutes() ?? [] } catch { return [] }
   }
 
   readCreationPolicy(sessionId: SessionId, signal: AbortSignal) {
