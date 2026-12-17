@@ -157,15 +157,28 @@ window.__ModuleLoader__.load({
       }
       const inherited = state?.inherited === true
       const retry = status === 'blockLoadFailed' || status === 'blockSaveFailed'
-      const [label, color] = status === 'saving' ? ['creationSaving', 'label-secondary']
-        : !state ? [retry ? 'creationUnknown' : 'creationChecking', 'label-secondary']
-          : inherited ? ['creationInherited', 'state-warn-primary']
-            : state.blocked ? ['creationBlocked', 'state-error-primary'] : ['creationAllowed', 'state-success-primary']
-      const buttonStyle = { font: 'inherit', color: 'inherit', background: 'transparent', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 6, padding: '3px 7px', cursor: 'pointer' }
+      const badgeTone = (tone, icon) => ({ tone, icon })
+      const statusBadge = status === 'saving' ? badgeTone('neutral', '◌')
+        : !state ? badgeTone('neutral', retry ? '!' : '◌')
+          : inherited ? badgeTone('warn', '↳')
+            : state.blocked ? badgeTone('danger', '⊘') : badgeTone('success', '✓')
+      const [label] = status === 'saving' ? ['creationSaving']
+        : !state ? [retry ? 'creationUnknown' : 'creationChecking']
+          : inherited ? ['creationInherited']
+            : state.blocked ? ['creationBlocked'] : ['creationAllowed']
+      const badgePalette = {
+        neutral: { background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-secondary)', border: 'var(--dsw-alias-border-l4)' },
+        warn: { background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)', color: 'var(--dsw-alias-state-warn-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent)' },
+        danger: { background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)', color: 'var(--dsw-alias-state-error-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent)' },
+        success: { background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)', color: 'var(--dsw-alias-state-success-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent)' },
+      }
+      const buttonStyle = { font: 'inherit', color: 'var(--dsw-alias-label-secondary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)', borderRadius: 999, padding: '3px 5px 3px 10px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7, lineHeight: 1.2 }
+      const pillStyle = { ...badgePalette[statusBadge.tone], border: `1px solid ${badgePalette[statusBadge.tone].border}`, borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }
       return h('div', null,
-        h('button', { type: 'button', style: { ...buttonStyle, borderColor: `var(--dsw-alias-${color})` }, 'aria-haspopup': 'dialog', 'aria-expanded': open,
+        h('button', { type: 'button', style: buttonStyle, 'aria-haspopup': 'dialog', 'aria-expanded': open,
           onClick: () => { if (dialog.current && !dialog.current.open) { dialog.current.showModal(); setOpen(true); refresh() } } },
-        t('subagentOptions'), ' · ', h('span', { style: { fontWeight: 600 } }, t(label))),
+        t('subagentOptions'),
+        h('span', { style: pillStyle, title: t(label) }, h('span', { 'aria-hidden': 'true', style: { fontSize: 11 } }, statusBadge.icon), h('span', null, t(label)))),
         h('dialog', { ref: dialog, 'aria-label': t('subagentOptions'), onCancel: event => { if (pending.current) event.preventDefault() },
           onClose: () => { setOpen(false); if (status === 'blockSaved') setStatus(null) },
           style: { boxSizing: 'border-box', inlineSize: 'min(25rem, calc(100% - 2rem))', padding: 16, borderRadius: 12, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)' } },

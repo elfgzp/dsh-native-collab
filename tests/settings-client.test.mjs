@@ -167,7 +167,7 @@ test('conversation header actions read and change the target session through the
   assert.equal(rendered.key, 'lead')
   const initial = renderToStaticMarkup(rendered)
   assert.match(initial, /aria-haspopup="dialog" aria-expanded="false"/)
-  assert.match(initial, /子代理 · <span[^>]*>读取中…<\/span>/, 'closed control never implies permission before a Host reply')
+  assert.match(initial, /子代理<span[^>]*title="读取中…"[^>]*>.*读取中….*<\/span>/, 'closed control never implies permission before a Host reply')
   const changed = [], source = Symbol('sending view')
   const off = hero.options.inject().observeCreation(from => changed.push(from))
   const signal = new AbortController().signal
