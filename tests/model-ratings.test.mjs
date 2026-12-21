@@ -236,7 +236,8 @@ test('registering a catalog updates the get_model_ratings tool and the dynamic p
   assert.equal(ratingsGuidance(undefined, []), '')
   const before = await f.ctx.systemPrompt.assemble({ agent: f.parent, scope: f.parent })
   assert.equal(before.sections.find(section => section.name === 'native-collab:model-ratings')?.text, '')
-  const catalog = buildCatalog(raw, '2026-12-17T00:00:00.000Z')
+  // Use a fresh timestamp so the injected catalog never triggers a live network refresh.
+  const catalog = buildCatalog(raw, new Date().toISOString())
   // Replace store network fetches with an immediate injected catalog snapshot.
   policy.ratings.setCatalog(catalog)
   // Give the default mock user a realistic authorized policy.
