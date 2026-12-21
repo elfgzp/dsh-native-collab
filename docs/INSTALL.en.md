@@ -1,6 +1,6 @@
 # Installation and upgrades
 
-Version `0.5.1` supports DeepSeek Harness `0.3.0-rc.1`, `0.3.0-rc.2`, and `0.3.0-rc.3`. Use `0.4.3` on `0.2.2-rc.5` or `0.4.2` on `0.2.2-rc.2` through `rc.4`.
+Version `0.5.1` supports DeepSeek Harness `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, and `0.3.0-rc.4`. Use `0.4.3` on `0.2.2-rc.5` or `0.4.2` on `0.2.2-rc.2` through `rc.4`.
 
 ## Install
 
