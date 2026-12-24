@@ -326,7 +326,7 @@ export function installChildContextDiet(
       return changed ? createUserMessage({ content: blocks as never, source: message.source as { kind: 'user' } }) : message
     })
     return changed ? { ...decision, messages: filtered } : decision
-  }))
+  }, { prepend: true }))
 
   // 4. Compact `team_task_list` results in-place: pending/in_progress + dependency IDs only.
   track(host.on('tools/post-execute', async (exec: { agent?: Agent; name: string }, result: { isError: boolean; value?: unknown }, next: () => Promise<any>) => {

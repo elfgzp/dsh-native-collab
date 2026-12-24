@@ -247,7 +247,7 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
             return changed ? createUserMessage({ content: blocks, source: message.source }) : message;
         });
         return changed ? { ...decision, messages: filtered } : decision;
-    }));
+    }, { prepend: true }));
     // 4. Compact `team_task_list` results in-place: pending/in_progress + dependency IDs only.
     track(host.on('tools/post-execute', async (exec, result, next) => {
         const decision = await next();
