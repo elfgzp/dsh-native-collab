@@ -229,7 +229,7 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
         if (decision.kind === 'reject')
             return decision;
         try {
-            appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} kinds=${decision.messages.map(m => m.source?.kind).join(',')}\n`);
+            appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} ${JSON.stringify(decision.messages.map(m => ({ role: m.role, kind: m.source?.kind, len: Array.isArray(m.content) ? m.content.length : 0 })))}\n`);
         }
         catch { }
         let changed = false;

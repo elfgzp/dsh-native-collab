@@ -310,7 +310,7 @@ export function installChildContextDiet(
     const { messages } = payload
     const decision = await next()
     if (decision.kind === 'reject') return decision
-    try { appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} kinds=${decision.messages.map(m=>m.source?.kind).join(',')}\n`) } catch {}
+    try { appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} ${JSON.stringify(decision.messages.map(m=>({role:m.role,kind:m.source?.kind,len:Array.isArray(m.content)?m.content.length:0})))}\n`) } catch {}
     let changed = false
     const filtered = decision.messages.map((message: UserMessage) => {
       if (message.role !== 'user' || !Array.isArray(message.content)) return message
