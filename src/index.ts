@@ -1,4 +1,5 @@
 import { type Context, type Fiber } from '@deepseek-ai/cordis'
+import { appendFileSync } from 'node:fs'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { installAdmission } from './admission.ts'
@@ -100,9 +101,9 @@ export default class NativeCollab extends TypertRemoteService {
             const mcps = offeredMcp()
             const off = installChildContextDiet(agent.ctx, agent, prompt, prefs.contextDiet, mcps)
             diets.set(agent, off)
-            try { scope.logger.info?.('native-collab: child diet installed for %s (prompt %d chars, %d mcp tools)', agent.id, prompt.length, mcps.length) } catch {}
+            try { appendFileSync('/tmp/dsh-child-diet.log', `installed ${agent.id} prompt=${prompt.length} mcp=${mcps.length}\n`) } catch {}
           } catch (error) {
-            try { scope.logger.warn?.('native-collab: child diet failed: %s', error instanceof Error ? error.message : String(error)) } catch {}
+            try { appendFileSync('/tmp/dsh-child-diet.log', `failed ${agent.id}: ${error instanceof Error ? error.message : String(error)}\n`) } catch {}
           }
         }
       }
