@@ -13,6 +13,7 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import { appendFileSync } from 'node:fs'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -304,6 +305,7 @@ export function installChildContextDiet(
   // 3. Filter the skill catalog in the child's steps; the `skill` tool stays intact.
   const host = ctx[Context.root]
   track(host.on('agent/pre-step', async (payload: { agent: Agent; messages: UserMessage[] }, next: () => Promise<PreStepDecision>): Promise<PreStepDecision> => {
+    try { appendFileSync('/tmp/dsh-child-diet.log', `pre-step ${agent.id} payloadAgent=${payload.agent?.id} msgs=${payload.messages?.length}\n`) } catch {}
     if (payload.agent !== agent) return next()
     const { messages } = payload
     const decision = await next()

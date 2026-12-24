@@ -12,6 +12,7 @@
  * still read any task, and MCP/CUA tools are only hidden per child.
  */
 import { Context } from '@deepseek-ai/cordis';
+import { appendFileSync } from 'node:fs';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 function clampInt(value, fallback, min, max) {
     return typeof value === 'number' && Number.isSafeInteger(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -217,6 +218,10 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
     // 3. Filter the skill catalog in the child's steps; the `skill` tool stays intact.
     const host = ctx[Context.root];
     track(host.on('agent/pre-step', async (payload, next) => {
+        try {
+            appendFileSync('/tmp/dsh-child-diet.log', `pre-step ${agent.id} payloadAgent=${payload.agent?.id} msgs=${payload.messages?.length}\n`);
+        }
+        catch { }
         if (payload.agent !== agent)
             return next();
         const { messages } = payload;
