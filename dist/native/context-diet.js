@@ -12,7 +12,6 @@
  * still read any task, and MCP/CUA tools are only hidden per child.
  */
 import { Context } from '@deepseek-ai/cordis';
-import { appendFileSync } from 'node:fs';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 function clampInt(value, fallback, min, max) {
     return typeof value === 'number' && Number.isSafeInteger(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -207,31 +206,28 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
             track(ctx.get('tools')?.restrict({ deny }));
     }
     catch { /* a child without inherited tools needs no restriction */ }
-    // 2. Shadow long MCP server instructions in the child's prompt scope.
-    const sp = ctx.get('systemPrompt');
-    if (sp) {
-        const order = sp.getSectionOrder('MCP_SERVERS');
-        for (const name of hiddenMcpInstructionSections(selection.mcp, offeredMcp)) {
-            track(sp.section({ name, order, interpolate: false, text: () => '', retirement: 'Irrelevant MCP instructions were hidden to save context.' }));
-        }
+    // 2. Strip long MCP server instructions and CUA manual from the child's
+    //    assembled prompt via the official scope-filtered presentation waterfall.
+    const host = ctx[Context.root];
+    const hiddenSections = new Set(hiddenMcpInstructionSections(selection.mcp, offeredMcp));
+    if (selection.hideCua)
+        hiddenSections.add('computer-use:dsh-cua');
+    if (hiddenSections.size > 0) {
+        track(host.on('system-prompt/assemble', async (assembly, assembleCtx, next) => {
+            const result = await next();
+            if (assembleCtx.scope !== agent.ctx)
+                return result;
+            return { ...result, sections: result.sections.filter((section) => !hiddenSections.has(section.name)) };
+        }));
     }
     // 3. Filter the skill catalog in the child's steps; the `skill` tool stays intact.
-    const host = ctx[Context.root];
     track(host.on('agent/pre-step', async (payload, next) => {
-        try {
-            appendFileSync('/tmp/dsh-child-diet.log', `pre-step ${agent.id} payloadAgent=${payload.agent?.id} msgs=${payload.messages?.length}\n`);
-        }
-        catch { }
         if (payload.agent !== agent)
             return next();
         const { messages } = payload;
         const decision = await next();
         if (decision.kind === 'reject')
             return decision;
-        try {
-            appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} ${JSON.stringify(decision.messages.map(m => ({ role: m.role, kind: m.source?.kind, len: Array.isArray(m.content) ? m.content.length : 0 })))}\n`);
-        }
-        catch { }
         let changed = false;
         const filtered = decision.messages.map((message) => {
             if (message.role !== 'user' || !Array.isArray(message.content))
