@@ -298,9 +298,9 @@ export function installChildContextDiet(
   const hiddenSections = new Set(hiddenMcpInstructionSections(selection.mcp, offeredMcp))
   if (selection.hideCua) hiddenSections.add('computer-use:dsh-cua')
   if (hiddenSections.size > 0) {
-    track(host.on('system-prompt/assemble', async (assembly: { sections: { name: string }[] }, assembleCtx: { scope?: unknown }, next: () => Promise<any>) => {
+    track(host.on('system-prompt/assemble', async (assembly: { sections: { name: string }[] }, assembleCtx: { agent?: Agent; scope?: unknown }, next: () => Promise<any>) => {
       const result = await next()
-      if (assembleCtx.scope !== agent.ctx) return result
+      if ((assembleCtx.agent ?? assembleCtx.scope) !== agent) return result
       return { ...result, sections: result.sections.filter((section: { name: string }) => !hiddenSections.has(section.name)) }
     }))
   }

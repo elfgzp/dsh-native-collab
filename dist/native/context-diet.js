@@ -215,7 +215,7 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
     if (hiddenSections.size > 0) {
         track(host.on('system-prompt/assemble', async (assembly, assembleCtx, next) => {
             const result = await next();
-            if (assembleCtx.scope !== agent.ctx)
+            if ((assembleCtx.agent ?? assembleCtx.scope) !== agent)
                 return result;
             return { ...result, sections: result.sections.filter((section) => !hiddenSections.has(section.name)) };
         }));
