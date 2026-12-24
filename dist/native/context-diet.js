@@ -228,6 +228,10 @@ export function installChildContextDiet(ctx, agent, promptText, prefs, offeredMc
         const decision = await next();
         if (decision.kind === 'reject')
             return decision;
+        try {
+            appendFileSync('/tmp/dsh-child-diet.log', `decision ${agent.id} kinds=${decision.messages.map(m => m.source?.kind).join(',')}\n`);
+        }
+        catch { }
         let changed = false;
         const filtered = decision.messages.map((message) => {
             if (message.role !== 'user' || !Array.isArray(message.content))
