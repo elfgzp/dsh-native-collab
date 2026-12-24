@@ -101,9 +101,21 @@ export default class NativeCollab extends TypertRemoteService {
                 }
                 if (prefs.contextDiet.enabled && isChildAgent(agent) && !diets.has(agent)) {
                     try {
-                        diets.set(agent, installChildContextDiet(agent.ctx, agent, promptOfChild(agent), prefs.contextDiet, offeredMcp()));
+                        const prompt = promptOfChild(agent);
+                        const mcps = offeredMcp();
+                        const off = installChildContextDiet(agent.ctx, agent, prompt, prefs.contextDiet, mcps);
+                        diets.set(agent, off);
+                        try {
+                            scope.logger.info?.('native-collab: child diet installed for %s (prompt %d chars, %d mcp tools)', agent.id, prompt.length, mcps.length);
+                        }
+                        catch { }
                     }
-                    catch { /* a child without inherited tools needs no diet */ }
+                    catch (error) {
+                        try {
+                            scope.logger.warn?.('native-collab: child diet failed: %s', error instanceof Error ? error.message : String(error));
+                        }
+                        catch { }
+                    }
                 }
             }
             scope.on('agent/created', ({ agent }) => { refresh(agent); return undefined; }, { global: true });
