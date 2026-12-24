@@ -12,7 +12,7 @@
  * still read any task, and MCP/CUA tools are only hidden per child.
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import type { TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -155,7 +155,9 @@ export function isChildAgent(agent: Agent): boolean {
 /** Extract the first direct user prompt text for task-profile classification. */
 export function firstUserPrompt(messages: readonly UserMessage[]): string {
   for (const message of messages) {
-    if (message.role !== 'user' || (message.source as { kind?: string } | undefined)?.kind !== 'user') continue
+    if (message.role !== 'user') continue
+    const kind = (message.source as { kind?: string } | undefined)?.kind
+    if (kind !== 'user' && kind !== 'agent-message') continue
     if (!Array.isArray(message.content)) continue
     const text = message.content
       .filter((block): block is { type: 'text'; text: string } => block.type === 'text' && typeof block.text === 'string')
@@ -300,29 +302,33 @@ export function installChildContextDiet(
   }
 
   // 3. Filter the skill catalog in the child's steps; the `skill` tool stays intact.
-  track(ctx.on('agent/pre-step', async ({ messages }, next): Promise<PreStepDecision> => {
+  const host = ctx[Context.root]
+  track(host.on('agent/pre-step', async (payload: { agent: Agent; messages: UserMessage[] }, next: () => Promise<PreStepDecision>): Promise<PreStepDecision> => {
+    if (payload.agent !== agent) return next()
+    const { messages } = payload
     const decision = await next()
     if (decision.kind === 'reject') return decision
     let changed = false
-    const filtered = decision.messages.map(message => {
+    const filtered = decision.messages.map((message: UserMessage) => {
       if (message.role !== 'user' || !Array.isArray(message.content)) return message
       const source = message.source as { kind?: string }
       if (source.kind !== 'skill-catalog') return message
-      const blocks = message.content.map(block => {
+      const blocks = message.content.map((block: { type: string; text?: string }) => {
         if (block.type !== 'text' || typeof block.text !== 'string' || !block.text.includes('<available_skills>')) return block
         const text = filterSkillCatalog(block.text, selection.skills)
         if (text === block.text) return block
         changed = true
         return { ...block, text }
       })
-      return changed ? createUserMessage({ content: blocks, source: message.source as { kind: 'user' } }) : message
+      return changed ? createUserMessage({ content: blocks as never, source: message.source as { kind: 'user' } }) : message
     })
     return changed ? { ...decision, messages: filtered } : decision
   }))
 
   // 4. Compact `team_task_list` results in-place: pending/in_progress + dependency IDs only.
-  track(ctx.on('tools/post-execute', async (exec, result, next) => {
+  track(host.on('tools/post-execute', async (exec: { agent?: Agent; name: string }, result: { isError: boolean; value?: unknown }, next: () => Promise<any>) => {
     const decision = await next()
+    if (exec.agent !== agent) return decision
     if (decision.kind !== 'accept' || exec.name !== 'team_task_list' || result.isError) return decision
     const value = result.value
     if (!value || typeof value !== 'object' || !Array.isArray((value as { tasks?: unknown }).tasks)) return decision
