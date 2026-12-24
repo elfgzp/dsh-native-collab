@@ -11,6 +11,8 @@ import { nativeToolContext } from './native-tools.js';
 import { assertNativeHost } from './host.js';
 import { RatingsStore } from './model-ratings.js';
 import { ratingsStatus, registerRatingsGuidance } from './model-ratings-tool.js';
+import { installChildContextDiet, isChildAgent, promptOfChild, startBoardRecycler, } from './context-diet.js';
+export { installChildContextDiet } from './context-diet.js';
 /** Preferences and scoped adapters over the installed official tools. Owns no Agents or Team state. */
 export default class NativeCollab extends TypertRemoteService {
     static Config = Config;
@@ -78,8 +80,18 @@ export default class NativeCollab extends TypertRemoteService {
         const contexts = new Set();
         ctx.inject(['agents', 'tools'], scope => {
             const masks = new Map();
+            const diets = new Map();
+            const offeredMcp = () => {
+                try {
+                    return scope.tools.getAll().map(tool => tool.name);
+                }
+                catch {
+                    return [];
+                }
+            };
             function refresh(agent) {
-                if (current().disableWaitAgent) {
+                const prefs = current();
+                if (prefs.disableWaitAgent) {
                     if (!masks.has(agent))
                         masks.set(agent, agent.ctx.get('tools').restrict({ deny: ['wait_agent'] }));
                 }
@@ -87,18 +99,33 @@ export default class NativeCollab extends TypertRemoteService {
                     masks.get(agent)?.();
                     masks.delete(agent);
                 }
+                if (prefs.contextDiet.enabled && isChildAgent(agent) && !diets.has(agent)) {
+                    try {
+                        diets.set(agent, installChildContextDiet(agent.ctx, agent, promptOfChild(agent), prefs.contextDiet, offeredMcp()));
+                    }
+                    catch { /* a child without inherited tools needs no diet */ }
+                }
             }
             scope.on('agent/created', ({ agent }) => { refresh(agent); return undefined; }, { global: true });
-            scope.on('agent/disposed', ({ agent }) => { masks.delete(agent); }, { global: true });
+            scope.on('agent/disposed', ({ agent }) => {
+                masks.delete(agent);
+                diets.get(agent)?.();
+                diets.delete(agent);
+            }, { global: true });
             const update = () => { for (const agent of scope.agents.list())
                 refresh(agent); };
             scope.on('loader/volatile-update', paths => {
-                if (paths.some(path => path[0] === 'disableWaitAgent'))
+                if (paths.some(path => path[0] === 'disableWaitAgent' || path[0] === 'contextDiet'))
                     update();
             }, { global: true });
-            scope.effect(() => () => { for (const off of masks.values())
-                off(); });
+            scope.effect(() => () => {
+                for (const off of masks.values())
+                    off();
+                for (const off of diets.values())
+                    off();
+            });
             update();
+            scope.effect(() => startBoardRecycler(scope, current().contextDiet), 'nativeCollab.boardRecycler()');
         });
         ctx.effect(() => () => {
             for (const dispose of contexts)

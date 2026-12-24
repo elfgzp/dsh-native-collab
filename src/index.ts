@@ -15,6 +15,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { assertNativeHost } from './host.ts'
 import { RatingsStore } from './model-ratings.ts'
 import { ratingsStatus, registerRatingsGuidance, type AuthorizedRoute, type RatingsStatus } from './model-ratings-tool.ts'
+import {
+  installChildContextDiet, isChildAgent, promptOfChild, startBoardRecycler,
+} from './context-diet.ts'
+export { installChildContextDiet } from './context-diet.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap { 'native-collab/owner-required': Record<string, never> }
@@ -78,22 +82,40 @@ export default class NativeCollab extends TypertRemoteService {
     const contexts = new Set<() => void>()
     ctx.inject(['agents', 'tools'], scope => {
       const masks = new Map<Agent, () => void>()
+      const diets = new Map<Agent, () => void>()
+      const offeredMcp = () => {
+        try { return scope.tools.getAll().map(tool => tool.name) } catch { return [] }
+      }
       function refresh(agent: Agent) {
-        if (current().disableWaitAgent) {
+        const prefs = current()
+        if (prefs.disableWaitAgent) {
           if (!masks.has(agent)) masks.set(agent, agent.ctx.get('tools')!.restrict({ deny: ['wait_agent'] }))
         } else {
           masks.get(agent)?.()
           masks.delete(agent)
         }
+        if (prefs.contextDiet.enabled && isChildAgent(agent) && !diets.has(agent)) {
+          try {
+            diets.set(agent, installChildContextDiet(agent.ctx, agent, promptOfChild(agent), prefs.contextDiet, offeredMcp()))
+          } catch { /* a child without inherited tools needs no diet */ }
+        }
       }
       scope.on('agent/created', ({ agent }) => { refresh(agent); return undefined }, { global: true })
-      scope.on('agent/disposed', ({ agent }) => { masks.delete(agent) }, { global: true })
+      scope.on('agent/disposed', ({ agent }) => {
+        masks.delete(agent)
+        diets.get(agent)?.()
+        diets.delete(agent)
+      }, { global: true })
       const update = () => { for (const agent of scope.agents.list()) refresh(agent) }
       scope.on('loader/volatile-update', paths => {
-        if (paths.some(path => path[0] === 'disableWaitAgent')) update()
+        if (paths.some(path => path[0] === 'disableWaitAgent' || path[0] === 'contextDiet')) update()
       }, { global: true })
-      scope.effect(() => () => { for (const off of masks.values()) off() })
+      scope.effect(() => () => {
+        for (const off of masks.values()) off()
+        for (const off of diets.values()) off()
+      })
       update()
+      scope.effect(() => startBoardRecycler(scope, current().contextDiet), 'nativeCollab.boardRecycler()')
     })
     ctx.effect(() => () => {
       for (const dispose of contexts) dispose()
