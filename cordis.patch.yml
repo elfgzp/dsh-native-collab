@@ -1,16 +1,7 @@
 # Native services and tool package names stay unchanged. This dependency orders the extension before tool configuration.
-- id: preset-standard
-  name: '@deepseek-ai/dsh-agent-preset'
-  inject: [collabEnhancements]
-- id: preset-minimal
-  name: '@deepseek-ai/dsh-agent-preset'
-  inject: [collabEnhancements]
-- id: preset-ptc
-  name: '@deepseek-ai/dsh-agent-preset'
-  inject: [collabEnhancements]
-- id: preset-cordis
-  name: '@deepseek-ai/dsh-agent-preset'
-  inject: [collabEnhancements]
+# DSH 0.4 mounts `@deepseek-ai/dsh-agent-preset` as an EntryGroup carrier; adding
+# `inject` to the preset rows prevents the declarations from registering, which
+# makes every preset (standard/cordis/...) unknown at session creation.
 - id: tool-subagent-control
   name: '@deepseek-ai/dsh-tool-subagent-control'
   inject: [collabEnhancements]
