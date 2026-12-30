@@ -101,7 +101,9 @@ async function host(t, { preset = false, disableWaitAgent = false } = {}) {
       await ctx.agentPresets.mount(agentCtx, 'standard')
       agent.session.append('agent-preset/selected', { agentPreset: 'standard' })
     },
-  })).agent : await ctx.agentLoop.create('lead', { provider: 'mock', model: 'base' })
+  })).agent : typeof ctx.agentLoop.create === 'function'
+    ? await ctx.agentLoop.create('lead', { provider: 'mock', model: 'base' })
+    : (await ctx.agents.create({ sessionId: 'lead', agentOptions: { provider: 'mock', model: 'base' } })).agent
   let sequence = 0
   const call = async (name, args) => (await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: `host-call-${++sequence}`, name, arguments: JSON.stringify(args) }],
