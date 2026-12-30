@@ -62,12 +62,14 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
       return true
     },
   }
+  const localStorage = new Map()
+  localStorage.getItem = key => localStorage.get(key)
   let factory, nextTimer = 0
   const timers = new Map()
   vm.runInNewContext(readFileSync('dist/client.js', 'utf8'), {
     setTimeout(callback, delay) { assert.equal(delay, 350); timers.set(++nextTimer, callback); return nextTimer },
     clearTimeout(timer) { timers.delete(timer) },
-    window: { __ModuleLoader__: { load(module) { assert.equal(module.id, '@sieuno/dsh-native-collab'); factory = module.factory } } },
+    window: { localStorage, __ModuleLoader__: { load(module) { assert.equal(module.id, '@sieuno/dsh-native-collab'); factory = module.factory } } },
   })
   const client = factory(name => {
     if (name === 'react') return React
@@ -170,7 +172,7 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
     return dictionaries[language][key]
   }, useNativeCollabForm: select => select(face.hooks.nativeCollabForm.getSnapshot()) })
   const controls = () => registration.component(props()).props.children[0].props.children
-  return { native, face, writes, controls, dictionaries, scope, headers, contribution, calls,
+  return { localStorage, native, face, writes, controls, dictionaries, scope, headers, contribution, calls,
     setTransportFailure(value) { failRemoteRead = value },
     enableRatings(read = true) { readRatingsReady = read },
     failRatingsRead(value) { readRatingsFails = value },
@@ -199,9 +201,13 @@ test('conversation header actions read and change the target session through the
   const actions = header.options.inject()
   const rendered = header.component({ ...actions, sessionId: 'lead', t: key => b.dictionaries.zh[key] })
   assert.equal(rendered.key, 'lead')
+  assert.equal(renderToStaticMarkup(rendered), '', 'hidden by default')
+  assert.match(b.markup(), /显示子代理权限入口/)
+  b.localStorage.set('native-collab.showCreation', '1')
   const initial = renderToStaticMarkup(rendered)
   assert.match(initial, /aria-haspopup="dialog" aria-expanded="false"/)
-  assert.match(initial, /子代理<span[^>]*title="读取中…"[^>]*>.*读取中….*<\/span>/, 'closed control never implies permission before a Host reply')
+  assert.match(initial, /子代理权限/)
+  assert.doesNotMatch(initial, /允许新建|状态未知/)
   const changed = [], source = Symbol('sending view')
   const off = hero.options.inject().observeCreation(from => changed.push(from))
   const signal = new AbortController().signal
@@ -234,7 +240,7 @@ test('bundle settings default to the official model policy and keep the wait too
     const html = b.markup(language)
     assert.match(html, /<select[^>]*id="native-collab-modelSource"/)
     assert.match(html, /id="native-collab-teamRequestLimit"/)
-    assert.equal((html.match(/role="switch"/g) ?? []).length, 1)
+    assert.equal((html.match(/role="switch"/g) ?? []).length, 2)
     assert.match(html, /role="switch" aria-checked="false"/)
     assert.equal((html.match(/<option value="native"/g) ?? []).length, 1)
     assert.equal((html.match(/<option value="all"/g) ?? []).length, 1)

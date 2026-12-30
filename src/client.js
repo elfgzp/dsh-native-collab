@@ -22,12 +22,14 @@ window.__ModuleLoader__.load({
         modelSaving: '正在保存模型…', modelSaveFailed: '模型设置保存失败，请重试。',
         unavailable: '插件未运行，暂时无法配置。', readOnly: '当前设置为只读。',
         saving: '正在保存…', saveFailed: '未能自动保存，已显示当前设置。请重新修改。',
-        subagentOptions: '子代理', blockCreation: '禁止新建子代理',
-        blockCreationHint: '仅对当前会话及其派生的子代理生效，不影响已有子代理。重启 DSH 后仍保留。',
-        creationAllowed: '允许新建', creationBlocked: '禁止新建', creationInherited: '上级禁止新建', creationUnknown: '状态未知',
+        showCreation: '显示子代理权限入口',
+        showCreationHint: '在会话顶栏和新会话页显示「子代理权限」。隐藏入口不会改变权限，仅保存在本机。',
+        subagentOptions: '子代理权限', blockCreation: '禁止新建子代理',
+        blockCreationHint: '子代理是主助手分派任务时创建的助手。开启限制后，本会话和下级会话都不能再创建子代理。已有子代理可继续工作，重启后限制仍生效。',
+        creationAllowed: '允许新建', creationBlocked: '禁止新建', creationInherited: '上级禁止新建', creationUnknown: '未能读取权限',
         creationChecking: '读取中…', creationSaving: '保存中…',
         blockInherited: '上级会话已开启此限制，当前无法在这里关闭。', blockBoth: '上级会话和当前会话都开启了此限制；即使上级解除，当前会话的限制仍会保留。',
-        blockLoading: '正在读取状态…', blockLoadFailed: '读取失败，请重试。', blockSaveFailed: '更新结果未确认，请重试以刷新状态。',
+        blockLoading: '正在读取状态…', blockLoadFailed: '暂时无法读取本会话的权限，请重试。', blockSaveFailed: '更新结果未确认，请重试以刷新状态。',
         blockSaved: '已更新。', retry: '重试', close: '关闭',
         modelRatings: '第三方评分与选模参考', modelRatingsHint: '评分覆盖 OpenRouter 全量模型目录（Artificial Analysis 指数与 Design Arena Elo），推荐只建议、授权仍由 DSH 控制。',
         ratingsLoading: '读取评分中…', ratingsUnavailable: '暂无评分数据，点击刷新重试。', ratingsLoaded: '已加载评分', ratingsModels: '个模型有评分', ratingsListed: '个目录模型', ratingsFetched: '更新于',
@@ -46,7 +48,9 @@ window.__ModuleLoader__.load({
         modelSaving: 'Saving model…', modelSaveFailed: 'Could not save the model setting. Please retry.',
         unavailable: 'The plugin is not running and cannot be configured.', readOnly: 'These settings are read-only.',
         saving: 'Saving…', saveFailed: 'Could not save automatically. The current settings are shown; please try your change again.',
-        subagentOptions: 'Subagents', blockCreation: 'Block new subagents',
+        showCreation: 'Show subagent permissions',
+        showCreationHint: 'Show a shortcut in the conversation header and on new chats. This local preference does not change permissions.',
+        subagentOptions: 'Subagent permissions', blockCreation: 'Block new subagents',
         blockCreationHint: 'Applies to this conversation and its subagent descendants, not existing subagent use. The setting persists after DSH restarts.',
         creationAllowed: 'New allowed', creationBlocked: 'New blocked', creationInherited: 'Blocked by parent', creationUnknown: 'Status unknown',
         creationChecking: 'Checking…', creationSaving: 'Saving…',
@@ -140,7 +144,7 @@ window.__ModuleLoader__.load({
       })
       const status = !state.writable ? 'readOnly' : state.saving ? 'saving' : state.failed ? 'saveFailed' : null
       return h('div', { style: { display: 'grid', gap: 12 } },
-        h('div', { style: { display: 'grid', gap: 24 } }, ...controls, modelControl),
+        h('div', { style: { display: 'grid', gap: 24 } }, ...controls, modelControl, h(VisibilitySetting, { t })),
         h('div', { role: 'status' }, status ? h('p', { style: hintStyle }, t(status)) : null),
         h(RatingsPanel, { t, ratings, onRefresh: () => { props.refreshModelRatings() } }))
     }
@@ -169,8 +173,43 @@ window.__ModuleLoader__.load({
           h('span', { style: hintStyle }, item.evidence))),
         ...data.authorized.length === 0 ? [] : [h('p', { style: hintStyle }, data.authorized.map(item => `${item.model}: ${item.summary ?? 'unrated'}`).join('  ·  '))])
     }
+    const visibilityKey = 'native-collab.showCreation'
+    const listeners = new Set()
+    let temporary
+    function visible() {
+      if (temporary !== undefined) return temporary
+      try { return window.localStorage.getItem(visibilityKey) === '1' } catch { return false }
+    }
+    function setVisible(next) {
+      try {
+        window.localStorage.setItem(visibilityKey, next ? '1' : '0')
+        temporary = undefined
+      } catch { temporary = next }
+      for (const update of listeners) update()
+    }
+    function useVisibility() {
+      const [shown, setShown] = useState(visible)
+      useEffect(() => {
+        const update = () => setShown(visible())
+        listeners.add(update)
+        window.addEventListener('storage', update)
+        update()
+        return () => { listeners.delete(update); window.removeEventListener('storage', update) }
+      }, [])
+      return shown
+    }
+    function VisibilitySetting({ t }) {
+      return h('div', null,
+        h('div', { style: rowStyle },
+          h('span', { style: { fontSize: 13, fontWeight: 500 } }, t('showCreation')),
+          h(Switch, { label: t('showCreation'), checked: useVisibility(), onChange: setVisible })),
+        h('p', { style: hintStyle }, t('showCreationHint')))
+    }
     function CreationSwitch(props) {
-      return h(SessionCreationSwitch, { ...props, key: props.sessionId })
+      return h(VisibleShortcut, { ...props, key: props.sessionId })
+    }
+    function VisibleShortcut(props) {
+      return useVisibility() ? h(SessionCreationSwitch, props) : null
     }
     function SessionCreationSwitch({ sessionId, readCreation, setCreation, observeCreation, t }) {
       const dialog = useRef(null)
@@ -229,35 +268,31 @@ window.__ModuleLoader__.load({
       }
       const inherited = state?.inherited === true
       const retry = status === 'blockLoadFailed' || status === 'blockSaveFailed'
-      const badgeTone = (tone, icon) => ({ tone, icon })
-      const statusBadge = status === 'saving' ? badgeTone('neutral', '◌')
-        : !state ? badgeTone('neutral', retry ? '!' : '◌')
-          : inherited ? badgeTone('warn', '↳')
-            : state.blocked ? badgeTone('danger', '⊘') : badgeTone('success', '✓')
-      const [label] = status === 'saving' ? ['creationSaving']
-        : !state ? [retry ? 'creationUnknown' : 'creationChecking']
-          : inherited ? ['creationInherited']
-            : state.blocked ? ['creationBlocked'] : ['creationAllowed']
-      const badgePalette = {
-        neutral: { background: 'var(--dsw-alias-bg-layer-2)', color: 'var(--dsw-alias-label-secondary)', border: 'var(--dsw-alias-border-l4)' },
-        warn: { background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent)', color: 'var(--dsw-alias-state-warn-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent)' },
-        danger: { background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)', color: 'var(--dsw-alias-state-error-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent)' },
-        success: { background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)', color: 'var(--dsw-alias-state-success-primary)', border: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 32%, transparent)' },
-      }
-      const pillStyle = { ...badgePalette[statusBadge.tone], border: `1px solid ${badgePalette[statusBadge.tone].border}`, borderRadius: 999, padding: '0 7px', fontSize: 12, lineHeight: '18px', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }
+      const restricted = inherited || state?.blocked
+      const label = status === 'saving' ? 'creationSaving'
+        : !state ? retry ? 'creationUnknown' : 'creationChecking'
+        : inherited ? 'creationInherited' : restricted ? 'creationBlocked' : 'creationAllowed'
+      const title = t('subagentOptions') + ' · ' + t(label)
       return h('div', null,
-        h('button', { type: 'button', style: buttonStyle, 'aria-haspopup': 'dialog', 'aria-expanded': open,
+        h('button', { type: 'button', title, 'aria-label': title,
+          style: { ...buttonStyle, background: 'transparent', padding: '3px 8px', fontSize: 13, gap: 5, whiteSpace: 'nowrap' },
+          'aria-haspopup': 'dialog', 'aria-expanded': open,
           onClick: () => { if (dialog.current && !dialog.current.open) { dialog.current.showModal(); setOpen(true); refresh() } } },
-        t('subagentOptions'),
-        h('span', { style: pillStyle, title: t(label) }, h('span', { 'aria-hidden': 'true', style: { fontSize: 12, lineHeight: '18px' } }, statusBadge.icon), h('span', null, t(label)))),
+          h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, 'aria-hidden': true },
+            h('rect', { x: 9, y: 2, width: 6, height: 6, rx: 1.5 }),
+            h('path', { d: 'M12 8v4M5 16v-4h14v4' }),
+            h('rect', { x: 2, y: 16, width: 6, height: 6, rx: 1.5 }),
+            h('rect', { x: 16, y: 16, width: 6, height: 6, rx: 1.5 })),
+          t('subagentOptions'),
+          restricted && h('span', { style: { color: 'var(--dsw-alias-state-warn-primary)', fontSize: 12 } }, t(label))),
         h('dialog', { ref: dialog, 'aria-label': t('subagentOptions'), onCancel: event => { if (pending.current) event.preventDefault() },
           onClose: () => { setOpen(false); if (status === 'blockSaved') setStatus(null) },
           style: { boxSizing: 'border-box', inlineSize: 'min(25rem, calc(100% - 2rem))', padding: 16, borderRadius: 12, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)' } },
           h('h2', { style: { fontSize: 16, margin: '0 0 8px' } }, t('subagentOptions')),
           h('p', { style: hintStyle }, t('blockCreationHint')),
-          state && h('label', { style: { ...rowStyle, paddingBlock: 10 } }, t('blockCreation'),
-            h('input', { type: 'checkbox', role: 'switch', checked: state.blocked || inherited,
-              disabled: inherited || status === 'saving' || status === 'blockLoading', onChange: event => { void change(event.target.checked) } })),
+          state && h('div', { style: { ...rowStyle, paddingBlock: 12 } }, t('blockCreation'),
+            h(Switch, { label: t('blockCreation'), checked: state.blocked || inherited,
+              disabled: inherited || status === 'saving' || status === 'blockLoading', onChange: checked => { void change(checked) } })),
           inherited && h('p', { style: hintStyle }, t(state.blocked ? 'blockBoth' : 'blockInherited')),
           h('p', { style: hintStyle, role: 'status' }, status ? t(status) : null),
           h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
